@@ -7,6 +7,9 @@ today and whether enforcement is mechanical or only procedural. Measured 2026-12
 
 1. **LOG** — every change (create/edit/remove/pause) is appended to the cron registry:
    `date | actor | action | job | why`. No entry = violation.
+   Since v2 the machine-checkable part is enforced: changes go through `cron_registry.py log`
+   (locked JSONL) and `cron_registry.py verify` fails on any unlogged change — see
+   [`09-cron-change-registry.md`](09-cron-change-registry.md).
 2. **CAP** — at most **12** active campaign jobs. Above the cap requires an owner decision; never
    create silently.
 3. **No recursion** — a new job has no right to create jobs. Chains of "job that creates a job"

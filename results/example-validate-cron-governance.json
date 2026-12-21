@@ -1,12 +1,28 @@
 {
   "ok": true,
+  "profiles": {
+    "default": 6
+  },
+  "loaded_profiles": [
+    "default"
+  ],
+  "missing_profiles": [],
+  "duplicates": [],
   "cap": {
     "limit": 12,
-    "active_campaign": 3,
+    "active_campaign": 5,
     "pass": true
   },
-  "profiles": {
-    "default": 4
+  "classification": {
+    "strict": true,
+    "counts": {
+      "campaign": 5,
+      "utility": 1,
+      "unclassified": 0,
+      "domain": 0
+    },
+    "unclassified": [],
+    "unexempt": []
   },
   "protected": {
     "aaa111222333": {
@@ -25,18 +41,27 @@
       "active": true
     }
   },
+  "schedule_drift": {
+    "configured": 6,
+    "pinned": true
+  },
+  "authority": {
+    "agents": 6,
+    "shared_append": 2,
+    "failures": []
+  },
   "gate": {
     "pass": true,
     "copies": [
       {
         "path": "ops_task_gate.py",
-        "sha256": "428b7cdd015f74d083d83e4939c4f5140c8166b746697efe814db9cd1403c091",
+        "sha256": "ed4db63eab8db40e583a24d609d355ebe262389dbd704e25cb6e499cdd40a501",
         "status": "OK"
       }
     ]
   },
   "counts": {
-    "campaign": 3,
+    "campaign": 5,
     "utility": 1,
     "unclassified": 0,
     "domain": 0

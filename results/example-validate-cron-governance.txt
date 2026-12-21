@@ -1,14 +1,21 @@
-[PASS] CAP: active campaign jobs = 3 / 12
+[PASS] PROFILE COVERAGE: 1/1 profiles loaded
+[PASS] DUPLICATE IDS: 0 collision(s) across profiles
+[PASS] CAP: active campaign jobs = 5 / 12
   Active campaign jobs:
     - aaa111222333 staff [default]
     - bbb444555666 executor [default]
     - ccc777888999 research [default]
+    - ddd000111444 packet [default]
+    - eee222333555 synthesis [default]
+[PASS] JOB INVENTORY: unclassified active jobs = 0 (all=0), strict=True, unexempt=0
 [PASS] PROTECTED: staff (aaa111222333) exists, profile=default, active=True
 [PASS] PROTECTED: executor (bbb444555666) exists, profile=default, active=True
 [PASS] PROTECTED: research (ccc777888999) exists, profile=default, active=True
-[PASS] GATE: 1 copies exist and share one sha256 (428b7cdd015f74d0…)
-    - OK ops_task_gate.py 428b7cdd015f74d0…
+[PASS] SCHEDULE DRIFT: 6 pinned schedules, 0 drift
+[PASS] AUTHORITY: capability contracts — 6 agents, 7 owned ledgers, 2 shared_append
+[PASS] GATE: 1 copies exist and share one sha256 (ed4db63eab8db40e…)
+    - OK ops_task_gate.py ed4db63eab8db40e…
   INFO: outside the cap — utility=1, domain=0, unclassified=0
     - utility: uuu000111222 hardware-scout [default]
 
-RESULT: PASS — CAP and protected jobs match the guardrails
+RESULT: PASS — cron governance checks match the guardrails

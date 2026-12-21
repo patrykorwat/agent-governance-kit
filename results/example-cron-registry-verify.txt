@@ -1,0 +1,7 @@
+CRON REGISTRY VERIFY — unlogged config changes (agent-governance kit)
+
+[PASS] default: 6 jobs, 6 unchanged vs snapshot
+
+registry: reg.jsonl (1 events); snapshots: snap.json (updated 2026-12-21T21:48:49Z)
+
+RESULT: PASS — every current job is covered by the snapshot/registry

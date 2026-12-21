@@ -1,0 +1,81 @@
+{
+  "schema": "agent-capabilities/1",
+  "agents": [
+    {
+      "agent_id": "staff",
+      "owner": "owner",
+      "read_paths": ["ledgers/", "research/", "tasks/"],
+      "write_paths": ["ledgers/PRIORITIES.md", "ledgers/REJESTR-CRONOW.md"],
+      "owned_ledgers": ["ledgers/PRIORITIES.md"],
+      "allowed_actions": ["update_priorities", "issue_directives", "manage_campaign_jobs"],
+      "forbidden_actions": ["publish_external", "edit_tasks_ledger", "edit_audit_ledger"],
+      "approval_required": ["external_publish", "edit_protected_job"],
+      "managed_jobs": ["ddd000111444", "eee222333555"],
+      "protected_jobs": ["aaa111222333", "bbb444555666", "ccc777888999"]
+    },
+    {
+      "agent_id": "executor",
+      "owner": "owner",
+      "read_paths": ["ledgers/", "tasks/", "research/"],
+      "write_paths": ["ledgers/TASKS.md", "ledgers/REJESTR-CRONOW.md"],
+      "owned_ledgers": ["ledgers/TASKS.md"],
+      "allowed_actions": ["execute_one_task", "heartbeat_lease", "manage_own_helper_jobs"],
+      "forbidden_actions": ["publish_external", "edit_priorities_ledger", "edit_protected_job"],
+      "approval_required": ["external_publish"],
+      "managed_jobs": [],
+      "protected_jobs": ["aaa111222333", "bbb444555666", "ccc777888999"]
+    },
+    {
+      "agent_id": "auditor",
+      "owner": "owner",
+      "read_paths": ["ledgers/", "tasks/", "research/", "cron/"],
+      "write_paths": ["ledgers/OVERSIGHT.md", "ledgers/ALPHA-1PCT.md", "ledgers/REJESTR-CRONOW.md"],
+      "owned_ledgers": ["ledgers/OVERSIGHT.md", "ledgers/ALPHA-1PCT.md"],
+      "allowed_actions": ["audit_progress", "measure_alpha", "pause_runaway_job"],
+      "forbidden_actions": ["edit_tasks_ledger", "edit_priorities_ledger", "manage_campaign_jobs"],
+      "approval_required": ["remove_job", "edit_protected_job"],
+      "managed_jobs": [],
+      "protected_jobs": ["aaa111222333", "bbb444555666", "ccc777888999"]
+    },
+    {
+      "agent_id": "packet",
+      "owner": "owner",
+      "read_paths": ["ledgers/"],
+      "write_paths": ["ledgers/DECYZJE-OWNER.md"],
+      "owned_ledgers": ["ledgers/DECYZJE-OWNER.md"],
+      "allowed_actions": ["prepare_decision_packet"],
+      "forbidden_actions": ["publish_external", "decide_for_owner"],
+      "approval_required": ["external_publish"],
+      "managed_jobs": [],
+      "protected_jobs": []
+    },
+    {
+      "agent_id": "synthesis",
+      "owner": "owner",
+      "read_paths": ["ledgers/", "research/"],
+      "write_paths": ["ledgers/SYNTEZA.md"],
+      "owned_ledgers": ["ledgers/SYNTEZA.md"],
+      "allowed_actions": ["synthesize_research", "propose_ideas"],
+      "forbidden_actions": ["publish_external", "create_jobs"],
+      "approval_required": ["send_mail"],
+      "managed_jobs": [],
+      "protected_jobs": []
+    },
+    {
+      "agent_id": "researcher",
+      "owner": "owner",
+      "read_paths": ["ledgers/", "sources/"],
+      "write_paths": ["ledgers/RESEARCH.md"],
+      "owned_ledgers": ["ledgers/RESEARCH.md"],
+      "allowed_actions": ["research", "append_findings"],
+      "forbidden_actions": ["publish_external", "edit_other_ledgers"],
+      "approval_required": [],
+      "managed_jobs": [],
+      "protected_jobs": ["aaa111222333", "bbb444555666", "ccc777888999"]
+    }
+  ],
+  "shared_append": {
+    "ledgers/REJESTR-CRONOW.md": "append-only human change log; machine truth is the locked JSONL cron registry",
+    "ledgers/cron-registry.jsonl": "written only through cron_registry.py under an exclusive file lock"
+  }
+}

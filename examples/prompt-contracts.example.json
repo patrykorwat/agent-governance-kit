@@ -1,0 +1,16 @@
+{
+  "jobs": {
+    "default": "jobs.example.json"
+  },
+  "contracts": [
+    {
+      "agent": "staff",
+      "job_id": "aaa111222333",
+      "prompt_file": "prompts/staff.md",
+      "schedule_patterns": ["5x/day: 06:00, 10:00, 14:00, 18:00, 22:00"],
+      "forbidden_patterns": ["every 2 h"],
+      "required_sections": ["STRATEGY", "Bans"],
+      "must_mention": ["docs/strategy.md"]
+    }
+  ]
+}

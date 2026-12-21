@@ -132,15 +132,23 @@ def scan_text(text):
     return hits
 
 
-def scan_jobs(jobs_path, all_fields=False):
+def candidate_script_paths(jobs_path, script):
+    p = pathlib.Path(jobs_path).resolve()
+    cands = [p.parent.parent / "scripts" / script, p.parent / "scripts" / script]
+    if p.parent.name == "cron":
+        cands.append(p.parent.parent / "scripts" / script)
+    return cands
+
+
+def scan_jobs(jobs_path, all_fields=True, scan_scripts=True):
+    """Scan job fields (prompt + all string fields by default) and referenced job scripts."""
     rows = []
+    missing_scripts = []
     p = pathlib.Path(jobs_path)
     data = json.loads(p.read_text())
     jobs = data.get("jobs", []) if isinstance(data, dict) else data
     for j in jobs:
-        fields = ["prompt"] if not all_fields else [
-            k for k, v in j.items() if isinstance(v, str)
-        ]
+        fields = [k for k, v in j.items() if isinstance(v, str)] if all_fields else ["prompt"]
         for field in fields:
             val = j.get(field)
             if not isinstance(val, str) or not val:
@@ -155,15 +163,38 @@ def scan_jobs(jobs_path, all_fields=False):
                     "prompt_chars": len(val) if field == "prompt" else None,
                     **h,
                 })
-    return jobs, rows
+        script = j.get("script")
+        if scan_scripts and isinstance(script, str) and script.strip():
+            found = next((c for c in candidate_script_paths(jobs_path, script) if c.exists()), None)
+            if found is None:
+                missing_scripts.append({"job_id": j.get("id"), "job_name": j.get("name"), "script": script})
+                continue
+            text = found.read_text(encoding="utf-8", errors="replace")
+            for h in scan_text(text):
+                rows.append({
+                    "profile_file": str(p),
+                    "job_id": j.get("id"),
+                    "job_name": j.get("name"),
+                    "field": f"script:{script}",
+                    "enabled": bool(j.get("enabled")),
+                    "prompt_chars": None,
+                    **h,
+                })
+    return jobs, rows, missing_scripts
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Secret scanner for scheduled-job prompts (jobs.json)")
     ap.add_argument("--jobs", action="append", default=None,
                     help="job file path (repeatable; default: ~/.hermes/cron/jobs.json + profile jobs)")
-    ap.add_argument("--all-fields", action="store_true",
-                    help="scan all string fields of a job (default: only `prompt`)")
+    ap.add_argument("--prompt-only", action="store_true",
+                    help="scan only the `prompt` field (default: all string fields of a job)")
+    ap.add_argument("--no-scan-scripts", action="store_true",
+                    help="do not scan scripts referenced by the job `script` field")
+    ap.add_argument("--allow-missing", action="store_true",
+                    help="exit 0 when a configured jobs file is missing (default: missing file = FAIL)")
+    ap.add_argument("--require-scripts", action="store_true",
+                    help="exit 1 when a job references a script file that cannot be found")
     ap.add_argument("--json", dest="json_out", help="write JSON result to file")
     ap.add_argument("--text", dest="text_out", help="write text report to file")
     ap.add_argument("--no-fail", action="store_true", help="exit 0 even when there are hits")
@@ -171,17 +202,21 @@ def main(argv=None):
 
     paths = args.jobs or default_jobs_paths()
     results = []
-    totals = {"jobs": 0, "prompts": 0, "chars": 0, "hits": 0, "files": 0}
+    totals = {"jobs": 0, "prompts": 0, "chars": 0, "hits": 0, "files": 0, "scripts_missing": 0}
+    missing_files = []
+    missing_scripts_all = []
     lines = []
-    lines.append("SCAN-SECRETS — secret scanner for scheduled-job prompts (agent-governance kit)")
+    lines.append("SCAN-SECRETS — secret scanner for scheduled-job prompts, fields and scripts (agent-governance kit)")
     lines.append("")
     for jp in paths:
         p = pathlib.Path(jp)
         if not p.exists():
             lines.append(f"[MISSING FILE] {jp}")
             totals["files"] += 1
+            missing_files.append(jp)
             continue
-        jobs, rows = scan_jobs(jp, all_fields=args.all_fields)
+        jobs, rows, missing_scripts = scan_jobs(
+            jp, all_fields=not args.prompt_only, scan_scripts=not args.no_scan_scripts)
         prompt_chars = sum(len(j.get("prompt") or "") for j in jobs)
         with_prompt = sum(1 for j in jobs if (j.get("prompt") or "").strip())
         totals["files"] += 1
@@ -195,13 +230,24 @@ def main(argv=None):
                 "  HIT: job={job_name} ({job_id}) field={field} pattern={pattern} "
                 "line={line} col={col} length={length} {hash8}".format(**r)
             )
+        for ms in missing_scripts:
+            lines.append(f"  MISSING SCRIPT: job={ms['job_name']} ({ms['job_id']}) script={ms['script']}")
+        totals["scripts_missing"] += len(missing_scripts)
+        missing_scripts_all += [dict(ms, profile_file=str(p)) for ms in missing_scripts]
         results.append({"jobs_file": str(p), "jobs": len(jobs), "prompts_with_text": with_prompt,
-                        "prompt_chars": prompt_chars, "hits": rows})
+                        "prompt_chars": prompt_chars, "hits": rows, "missing_scripts": missing_scripts})
     lines.append("")
     lines.append(f"TOTAL: files={totals['files']} jobs={totals['jobs']} prompts={totals['prompts']} "
-                 f"chars={totals['chars']} hits={totals['hits']}")
-    lines.append("VERDICT: " + ("CLEAN — 0 secret-pattern hits in prompts"
-                                if totals["hits"] == 0 else f"WARNING — {totals['hits']} hits to review (values redacted)"))
+                 f"chars={totals['chars']} hits={totals['hits']} scripts_missing={totals['scripts_missing']}")
+    clean = totals["hits"] == 0 and (args.allow_missing or not missing_files) and (not args.require_scripts or not missing_scripts_all)
+    if totals["hits"]:
+        lines.append(f"VERDICT: WARNING — {totals['hits']} hits to review (values redacted)")
+    elif missing_files and not args.allow_missing:
+        lines.append(f"VERDICT: FAIL — {len(missing_files)} configured jobs file(s) missing/unreadable")
+    elif args.require_scripts and missing_scripts_all:
+        lines.append(f"VERDICT: FAIL — {len(missing_scripts_all)} job script(s) not found")
+    else:
+        lines.append("VERDICT: CLEAN — 0 secret-pattern hits in prompts/fields/scripts")
     report = "\n".join(lines)
     print(report)
     if args.text_out:
@@ -211,9 +257,14 @@ def main(argv=None):
         pathlib.Path(args.json_out).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(args.json_out).write_text(json.dumps({
             "generated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-            "scanned_files": paths, "totals": totals, "per_file": results,
+            "scanned_files": paths, "totals": totals, "missing_files": missing_files,
+            "missing_scripts": missing_scripts_all, "per_file": results,
         }, ensure_ascii=False, indent=2))
     if totals["hits"] and not args.no_fail:
+        return 1
+    if missing_files and not args.allow_missing:
+        return 1
+    if args.require_scripts and missing_scripts_all:
         return 1
     return 0
 

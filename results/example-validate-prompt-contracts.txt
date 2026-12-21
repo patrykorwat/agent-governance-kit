@@ -1,0 +1,6 @@
+PROMPT CONTRACTS — prompt text vs fleet manifest (agent-governance kit)
+
+[PASS] staff (job aaa111222333) — prompts/staff.md
+    sha256=c162bff4a5916e05…
+
+RESULT: PASS — prompt contracts hold

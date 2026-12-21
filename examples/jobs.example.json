@@ -4,24 +4,43 @@
       "id": "aaa111222333",
       "name": "staff",
       "enabled": true,
+      "schedule": {"kind": "cron", "expr": "0 6,10,14,18,22 * * *", "display": "0 6,10,14,18,22 * * *"},
       "prompt": "You are the staff lane. Read ops/PROMPT-STAFF.md and update the priorities ledger. Never publish externally."
     },
     {
       "id": "bbb444555666",
       "name": "executor",
       "enabled": true,
+      "schedule": {"kind": "interval", "minutes": 30, "display": "every 30m"},
       "prompt": "You are the executor lane. Follow ops/PROMPT-EXECUTOR.md. Take the first open item from TASKS.md via the gate."
     },
     {
       "id": "ccc777888999",
       "name": "research",
       "enabled": true,
+      "schedule": {"kind": "interval", "minutes": 360, "display": "every 360m"},
       "prompt": "You are the research lane. See ops/PROMPT-RESEARCH.md and append findings to the research ledger."
+    },
+    {
+      "id": "ddd000111444",
+      "name": "packet",
+      "enabled": true,
+      "schedule": {"kind": "cron", "expr": "0 9 * * *", "display": "0 9 * * *"},
+      "prompt": "You are the packet lane. See ops/PROMPT-PACKET.md and update the owner decision ledger."
+    },
+    {
+      "id": "eee222333555",
+      "name": "synthesis",
+      "enabled": true,
+      "schedule": {"kind": "cron", "expr": "30 10,17 * * *", "display": "30 10,17 * * *"},
+      "prompt": "You are the synthesis lane. See ops/PROMPT-SYNTHESIS.md and update the synthesis ledger."
     },
     {
       "id": "uuu000111222",
       "name": "hardware-scout",
       "enabled": true,
+      "schedule": {"kind": "interval", "minutes": 2880, "display": "every 2880m"},
+      "script": "health.sh",
       "prompt": "Utility job: scan hardware feeds and append a short digest to notes. No secrets, no external posts."
     }
   ]

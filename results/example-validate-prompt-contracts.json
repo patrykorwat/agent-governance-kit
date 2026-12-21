@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "contracts": 1,
+  "jobs_files": [
+    "jobs.example.json"
+  ],
+  "results": [
+    {
+      "agent": "staff",
+      "job_id": "aaa111222333",
+      "prompt_file": "prompts/staff.md",
+      "sha256": "c162bff4a5916e052a8f0bd8baeaac43070962349fe04e445cf42fe6927f2648",
+      "problems": [],
+      "ok": true
+    }
+  ]
+}

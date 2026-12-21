@@ -2,6 +2,7 @@
   "jobs": {
     "default": "jobs.example.json"
   },
+  "required_profiles": ["default"],
   "cap": 12,
   "campaign_prompt_regex": "ops/PROMPT-(?:STAFF|EXECUTOR|PACKET|AUDIT|RESEARCH|SYNTHESIS)\\.md",
   "protected": {
@@ -9,10 +10,25 @@
     "bbb444555666": "executor",
     "ccc777888999": "research"
   },
+  "campaign_ids": [
+    "ddd000111444",
+    "eee222333555"
+  ],
   "utility": {
     "uuu000111222": "hardware-scout (utility)"
   },
   "domain_profiles": [],
+  "strict_classification": true,
+  "exemptions": {},
+  "expected_schedules": {
+    "aaa111222333": {"kind": "cron", "expr": "0 6,10,14,18,22 * * *"},
+    "bbb444555666": {"kind": "interval", "minutes": 30},
+    "ccc777888999": {"kind": "interval", "minutes": 360},
+    "ddd000111444": {"kind": "cron", "expr": "0 9 * * *"},
+    "eee222333555": {"kind": "cron", "expr": "30 10,17 * * *"},
+    "uuu000111222": {"kind": "interval", "minutes": 2880}
+  },
+  "capabilities": "agent-capabilities.example.json",
   "gate_paths": [
     "ops_task_gate.py"
   ]

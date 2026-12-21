@@ -1,5 +1,12 @@
 # 03 — Approval gate (pattern: `ops_task_gate.py`)
 
+> **Update (v2):** the reference gate in [`examples/ops_task_gate.py`](../examples/ops_task_gate.py) now
+> implements **atomic claim + lease** (flock, move-not-copy performed by the gate itself,
+> `.gate_lease.json`, `--dry-run` / `--heartbeat` / `--release`) — see
+> [`05-atomic-claim-and-leases.md`](05-atomic-claim-and-leases.md). The read-only behaviour described
+> below survives as the `--dry-run` preview mode; everything else (priority order, fail-closed,
+> provenance, move-not-copy) is unchanged and now enforced in code.
+
 A working approval gate: a **read-only, fail-closed** script that emits at most one task from the
 queue, so a scheduled worker only wakes up when there is a mandate. Plus the two gates that depend
 on it: external publishing (draft-only) and production changes.
