@@ -166,14 +166,36 @@ def check_capabilities(cfg, base_dir, by_id, protected_ids):
 
 
 def check_recursion(cfg, entries):
-    """NO-RECURSION POLICY: jobs whose prompt/script can create/modify cron jobs must be whitelisted."""
-    allowed = cfg.get("cron_creators_allowed")
-    if allowed is None:
-        return True, ["[SKIP] NO-RECURSION: no cron_creators_allowed configured"], {"skipped": True}
-    allowed = set(allowed)
+    """NO-RECURSION POLICY (fail-closed).
+
+    Jobs whose prompt/script can create/modify cron jobs must be whitelisted with a reason:
+      "cron_creators_allowed": {"<job_id>": "<why this job may mutate cron jobs>"}
+    A plain list of ids is accepted for backward compatibility (reason warning is reported as FAIL
+    only in strict mode via `cron_creators_require_reason: true`).
+    Missing configuration is a FAIL unless the policy is explicitly disabled:
+      "cron_creators_policy": "disabled"
+    This is a static check (prompt/script surface) — runtime enforcement still requires permission
+    control on the cron-mutating interface.
+    """
+    if (cfg.get("cron_creators_policy") or "").lower() == "disabled":
+        return True, ["[SKIP] NO-RECURSION: policy explicitly disabled (cron_creators_policy=disabled)"], {"disabled": True}
+    if "cron_creators_allowed" not in cfg:
+        return False, ["[FAIL] NO-RECURSION: missing `cron_creators_allowed` — fail-closed "
+                       "(configure a whitelist with reasons, or set cron_creators_policy=disabled explicitly)"], {"missing_config": True}
+    raw = cfg.get("cron_creators_allowed")
+    strict_reason = bool(cfg.get("cron_creators_require_reason", False))
+    if isinstance(raw, dict):
+        allowed = {str(k): str(v or "").strip() for k, v in raw.items()}
+        require_reason = True
+    else:
+        allowed = {str(x): "" for x in (raw or [])}
+        require_reason = strict_reason
     rx = re.compile(cfg.get("cron_mutation_regex") or
                     r"(?i)(hermes\s+cron\s+(?:create|edit|remove|pause|resume|delete)|cron\s+(?:create|remove|delete|pause|resume)\b)")
     violations = []
+    for jid, reason in allowed.items():
+        if require_reason and not reason:
+            violations.append(f"whitelisted job {jid} has no reason in cron_creators_allowed")
     for e in entries:
         if e["missing"] or "job" not in e:
             continue
@@ -185,7 +207,7 @@ def check_recursion(cfg, entries):
     lines = [f"[{'PASS' if ok else 'FAIL'}] NO-RECURSION: {len(allowed)} whitelisted cron-capable job(s), {len(violations)} violation(s)"]
     for v in violations:
         lines.append(f"    FAIL: {v}")
-    return ok, lines, {"allowed": sorted(allowed), "violations": violations}
+    return ok, lines, {"allowed": allowed, "violations": violations, "fail_closed": True}
 
 
 def main(argv=None):

@@ -17,6 +17,12 @@ Commands:
   restore  put back a previous state selected by sha256 (or revision id)
   verify   current file sha256 must equal the last recorded after_hash
   history  list revision events for a path
+  recover  reconcile file vs registry after a crash (restore last registered state or --adopt current)
+
+Write safety options:
+  --expected-sha256 SHA   optimistic concurrency: refuse when the current file hash differs
+  LEDGER_WRITE_FAILPOINT=after_tmp_fsync|after_backup|after_replace|before_registry|after_registry
+                          fault injection for crash tests (process exits 70 at that point)
 
 Exit 0 on success, 1 on failure.
 
@@ -111,6 +117,23 @@ def validate_content(data, allow_empty=False, max_bytes=None):
     return None
 
 
+def fsync_dir(path):
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def failpoint(name):
+    if os.environ.get("LEDGER_WRITE_FAILPOINT") == name:
+        sys.stderr.write(f"FAILPOINT {name}\n")
+        os._exit(70)
+
+
 def atomic_write(path, data):
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -119,7 +142,9 @@ def atomic_write(path, data):
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
+    failpoint("after_tmp_fsync")
     os.replace(tmp, path)
+    fsync_dir(path.parent)
 
 
 def backup_previous(path, backup_dir, old_bytes):
@@ -153,9 +178,18 @@ def cmd_write(args):
             print(f"ERROR: {err}")
             return 1
         old = read_bytes(path)
+        expected = getattr(args, "expected_sha256", None)
+        if expected:
+            cur_hash = sha256_bytes(old) if old is not None else ""
+            if cur_hash != expected:
+                print(f"ERROR: expected sha {expected[:22]} but current file is {cur_hash[:22] or 'missing'}")
+                return 1
         backup = backup_previous(path, args.backup_dir, old)
+        failpoint("after_backup")
         atomic_write(path, data)
+        failpoint("after_replace")
         rev = next_revision(args.registry, path, args.revision)
+        failpoint("before_registry")
         append_event(args.registry, {
             "timestamp": now_iso(), "actor": args.actor, "action": "write", "path": str(path),
             "revision": rev, "reason": args.reason,
@@ -164,6 +198,7 @@ def cmd_write(args):
             "bytes_before": len(old) if old is not None else 0, "bytes_after": len(data),
             "backup": backup or "",
         })
+        failpoint("after_registry")
     print(f"WROTE {path} rev={rev} sha256={sha256_bytes(data)[:22]} bytes={len(data)} backup={backup or '-'}")
     return 0
 
@@ -222,6 +257,10 @@ def cmd_restore(args):
 def cmd_verify(args):
     evs = [e for e in events_for(args.registry, args.path) if e.get("action") in ("write", "restore")]
     cur = read_bytes(args.path)
+    reg_errors = [e for e in read_registry(args.registry) if "_parse_error" in e]
+    if reg_errors:
+        print(f"FAIL: registry has {len(reg_errors)} unparsable line(s)")
+        return 1
     if not evs:
         print("FAIL: no registry events for this path")
         return 1
@@ -230,6 +269,66 @@ def cmd_verify(args):
     ok = cur_hash == last.get("sha256_after")
     print(f"[{'PASS' if ok else 'FAIL'}] {args.path}: current={cur_hash[:22] or 'missing'} last_registered={str(last.get('sha256_after'))[:22]}")
     return 0 if ok else 1
+
+
+def cmd_recover(args):
+    path = pathlib.Path(args.path)
+    with FileLock(path):
+        evs = [e for e in events_for(args.registry, path)
+               if e.get("action") in ("write", "restore", "recover") and e.get("sha256_after")]
+        cur = read_bytes(path)
+        cur_hash = sha256_bytes(cur) if cur is not None else ""
+        if not evs:
+            if not args.adopt:
+                print("ERROR: no registry events for this path (use --adopt to register the current state)")
+                return 1
+            append_event(args.registry, {
+                "timestamp": now_iso(), "actor": args.actor, "action": "recover", "path": str(path),
+                "revision": "r0-adopt", "reason": args.reason,
+                "sha256_before": "", "sha256_after": cur_hash,
+                "bytes_before": 0, "bytes_after": len(cur or b""), "backup": "",
+            })
+            print(f"RECOVERED (adopted current state) {path} {cur_hash[:22]}")
+            return 0
+        last = evs[-1].get("sha256_after")
+        if cur_hash == last:
+            print("NOOP: file matches the registry")
+            return 0
+        # try to restore the last registered state from backups
+        source = None
+        for e in evs:
+            b = e.get("backup") or ""
+            if b and pathlib.Path(b).exists() and sha256_bytes(pathlib.Path(b).read_bytes()) == last:
+                source = pathlib.Path(b)
+        if source is None and args.backup_dir:
+            for cand in sorted(pathlib.Path(args.backup_dir).glob(f"{path.name}.*.bak")):
+                if sha256_bytes(cand.read_bytes()) == last:
+                    source = cand
+        if source is not None and not args.adopt:
+            data = source.read_bytes()
+            backup = backup_previous(path, args.backup_dir, cur)
+            atomic_write(path, data)
+            append_event(args.registry, {
+                "timestamp": now_iso(), "actor": args.actor, "action": "recover", "path": str(path),
+                "revision": "recover-restore", "reason": args.reason,
+                "sha256_before": cur_hash, "sha256_after": last,
+                "bytes_before": len(cur or b""), "bytes_after": len(data),
+                "backup": backup or "", "restored_from": str(source),
+            })
+            print(f"RECOVERED (restored last registered state) {path} {last[:22]}")
+            return 0
+        if args.adopt:
+            backup = backup_previous(path, args.backup_dir, cur)
+            append_event(args.registry, {
+                "timestamp": now_iso(), "actor": args.actor, "action": "recover", "path": str(path),
+                "revision": "recover-adopt", "reason": args.reason,
+                "sha256_before": cur_hash, "sha256_after": cur_hash,
+                "bytes_before": len(cur or b""), "bytes_after": len(cur or b""), "backup": backup or "",
+            })
+            print(f"RECOVERED (adopted current state) {path} {cur_hash[:22]}")
+            return 0
+        print(f"ERROR: current {cur_hash[:22]} != last registered {last[:22]} and no backup found (use --adopt)")
+        return 1
 
 
 def cmd_history(args):
@@ -248,17 +347,24 @@ def main(argv=None):
     w.add_argument("--reason", required=True); w.add_argument("--revision", default=None)
     w.add_argument("--content-file", default=None); w.add_argument("--allow-empty", action="store_true")
     w.add_argument("--max-bytes", type=int, default=None)
+    w.add_argument("--expected-sha256", dest="expected_sha256", default=None,
+                   help="refuse to write when the current file hash differs (optimistic concurrency)")
     r = sub.add_parser("restore")
     r.add_argument("--path", required=True); r.add_argument("--registry", required=True)
     r.add_argument("--backup-dir", default=None); r.add_argument("--actor", required=True)
     r.add_argument("--reason", required=True); r.add_argument("--to", required=True)
     v = sub.add_parser("verify"); v.add_argument("--path", required=True); v.add_argument("--registry", required=True)
     h = sub.add_parser("history"); h.add_argument("--path", required=True); h.add_argument("--registry", required=True)
+    rc = sub.add_parser("recover")
+    rc.add_argument("--path", required=True); rc.add_argument("--registry", required=True)
+    rc.add_argument("--backup-dir", default=None); rc.add_argument("--actor", required=True)
+    rc.add_argument("--reason", required=True); rc.add_argument("--adopt", action="store_true")
     args = ap.parse_args(argv)
     if args.cmd == "write": return cmd_write(args)
     if args.cmd == "restore": return cmd_restore(args)
     if args.cmd == "verify": return cmd_verify(args)
     if args.cmd == "history": return cmd_history(args)
+    if args.cmd == "recover": return cmd_recover(args)
     return 2
 
 

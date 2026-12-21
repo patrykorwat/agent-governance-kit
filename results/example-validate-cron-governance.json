@@ -51,11 +51,12 @@
     "failures": []
   },
   "recursion": {
-    "allowed": [
-      "aaa111222333",
-      "bbb444555666"
-    ],
-    "violations": []
+    "allowed": {
+      "aaa111222333": "staff lane manages campaign jobs (proposals/rotation) — owner approved",
+      "bbb444555666": "executor lane creates at most 2 ephemeral helper jobs with explicit death"
+    },
+    "violations": [],
+    "fail_closed": true
   },
   "gate": {
     "pass": true,

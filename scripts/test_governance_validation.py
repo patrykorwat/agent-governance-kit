@@ -6,6 +6,7 @@ All tests run the real scripts as subprocesses against temporary fixtures.
 Run:
   python3 -m pytest scripts/test_governance_validation.py -v -p no:cacheprovider
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -82,6 +83,7 @@ def make_fleet(tmp_path):
             "d1": {"kind": "interval", "minutes": 60},
         },
         "capabilities": "caps.json",
+        "cron_creators_allowed": {"s1": "staff lane manages campaign jobs (test fixture)"},
         "gate_paths": ["ops_task_gate.py"],
     })
     return root, cfg, default, second, caps, gate
@@ -430,3 +432,89 @@ def test_validator_recursion_whitelist(tmp_path):
     write_json(cfg, c)
     r2 = run(VALIDATE, "--config", str(cfg))
     assert r2.returncode == 0 and "NO-RECURSION" in r2.stdout, r2.stdout
+
+
+def test_validator_recursion_fail_closed_and_reasons(tmp_path):
+    root, cfg, *_ = make_fleet(tmp_path)
+    c = json.loads(cfg.read_text())
+    # missing config = FAIL (fail-closed)
+    c.pop("cron_creators_allowed", None)
+    c.pop("cron_creators_policy", None)
+    write_json(cfg, c)
+    r = run(VALIDATE, "--config", str(cfg))
+    assert r.returncode == 1 and "NO-RECURSION" in r.stdout and "fail-closed" in r.stdout
+    # explicit disable is the only way to skip
+    c["cron_creators_policy"] = "disabled"
+    write_json(cfg, c)
+    r2 = run(VALIDATE, "--config", str(cfg))
+    assert r2.returncode == 0 and "explicitly disabled" in r2.stdout, r2.stdout
+    # dict whitelist requires non-empty reasons
+    c.pop("cron_creators_policy", None)
+    c["cron_creators_allowed"] = {"s1": "  "}
+    write_json(cfg, c)
+    r3 = run(VALIDATE, "--config", str(cfg))
+    assert r3.returncode == 1 and "has no reason" in r3.stdout
+
+
+def test_ledger_write_crash_failpoints_and_recover(tmp_path):
+    led = tmp_path / "ledger.md"; reg = tmp_path / "registry.jsonl"; bdir = tmp_path / "backups"
+    v1 = tmp_path / "v1.md"; v2 = tmp_path / "v2.md"
+    v1.write_text("v1\n"); v2.write_text("v2\n")
+    assert run(LEDGER, "write", "--path", str(led), "--content-file", str(v1), "--registry", str(reg),
+               "--backup-dir", str(bdir), "--actor", "a", "--reason", "init", "--revision", "r1").returncode == 0
+    # expected-sha guard: wrong hash refuses, right hash allows
+    wrong = run(LEDGER, "write", "--path", str(led), "--content-file", str(v2), "--registry", str(reg),
+                "--backup-dir", str(bdir), "--actor", "a", "--reason", "x",
+                "--expected-sha256", "sha256:" + "0" * 64)
+    assert wrong.returncode == 1 and led.read_text() == "v1\n"
+    cur_sha = "sha256:" + hashlib.sha256(b"v1\n").hexdigest()
+    assert run(LEDGER, "write", "--path", str(led), "--content-file", str(v2), "--registry", str(reg),
+               "--backup-dir", str(bdir), "--actor", "a", "--reason", "x",
+               "--expected-sha256", cur_sha, "--revision", "r2").returncode == 0
+    assert led.read_text() == "v2\n"
+    # crash after replace, before registry: file=new, registry behind -> verify FAIL -> recover restores registered v1
+    env = os.environ.copy(); env["LEDGER_WRITE_FAILPOINT"] = "after_replace"
+    crash = subprocess.run([sys.executable, str(LEDGER), "write", "--path", str(led), "--content-file", str(v1),
+                            "--registry", str(reg), "--backup-dir", str(bdir), "--actor", "a", "--reason", "crash"],
+                           capture_output=True, text=True, env=env)
+    assert crash.returncode == 70
+    assert led.read_text() == "v1\n"  # replace happened
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 1
+    rec = run(LEDGER, "recover", "--path", str(led), "--registry", str(reg), "--backup-dir", str(bdir),
+              "--actor", "a", "--reason", "crash recovery")
+    assert rec.returncode == 0, rec.stdout
+    assert led.read_text() == "v2\n"  # restored last registered state
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 0
+    # crash after backup: target and registry unchanged
+    env["LEDGER_WRITE_FAILPOINT"] = "after_backup"
+    crash2 = subprocess.run([sys.executable, str(LEDGER), "write", "--path", str(led), "--content-file", str(v1),
+                             "--registry", str(reg), "--backup-dir", str(bdir), "--actor", "a", "--reason", "crash"],
+                            capture_output=True, text=True, env=env)
+    assert crash2.returncode == 70 and led.read_text() == "v2\n"
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 0
+    # crash after tmp fsync (before replace): target unchanged, leftover tmp ignored
+    env["LEDGER_WRITE_FAILPOINT"] = "after_tmp_fsync"
+    crash3 = subprocess.run([sys.executable, str(LEDGER), "write", "--path", str(led), "--content-file", str(v1),
+                             "--registry", str(reg), "--backup-dir", str(bdir), "--actor", "a", "--reason", "crash"],
+                            capture_output=True, text=True, env=env)
+    assert crash3.returncode == 70 and led.read_text() == "v2\n"
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 0
+    # crash before registry (after replace): recover restores registered state
+    env["LEDGER_WRITE_FAILPOINT"] = "before_registry"
+    crash4 = subprocess.run([sys.executable, str(LEDGER), "write", "--path", str(led), "--content-file", str(v1),
+                             "--registry", str(reg), "--backup-dir", str(bdir), "--actor", "a", "--reason", "crash"],
+                            capture_output=True, text=True, env=env)
+    assert crash4.returncode == 70 and led.read_text() == "v1\n"
+    assert run(LEDGER, "recover", "--path", str(led), "--registry", str(reg), "--backup-dir", str(bdir),
+               "--actor", "a", "--reason", "rec").returncode == 0
+    assert led.read_text() == "v2\n"
+    # crash after registry: fully consistent
+    env["LEDGER_WRITE_FAILPOINT"] = "after_registry"
+    crash5 = subprocess.run([sys.executable, str(LEDGER), "write", "--path", str(led), "--content-file", str(v1),
+                             "--registry", str(reg), "--backup-dir", str(bdir), "--actor", "a", "--reason", "crash",
+                             "--revision", "r3"], capture_output=True, text=True, env=env)
+    assert crash5.returncode == 70 and led.read_text() == "v1\n"
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 0
+    # corrupt registry line -> verify FAIL
+    with open(reg, "a", encoding="utf-8") as f: f.write("{broken\n")
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 1

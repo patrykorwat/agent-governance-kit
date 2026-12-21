@@ -26,7 +26,7 @@ multi-profile production fleet (scheduled jobs, ledgers, publication gates, toke
 | 13 | [`scripts/cron_registry.py`](scripts/cron_registry.py) | Locked registry: `snapshot` / `log` / `verify` |
 | 14 | [`scripts/cron_run_metrics.py`](scripts/cron_run_metrics.py) | Read-only run outcomes, durations, overlaps |
 | 15 | [`scripts/test_ops_task_gate.py`](scripts/test_ops_task_gate.py) + [`…concurrency.py`](scripts/test_ops_task_gate_concurrency.py) | Gate v2 tests: 12 selection/lease cases + 4 concurrency/crash cases |
-| 16 | [`scripts/test_governance_validation.py`](scripts/test_governance_validation.py) | 15 tests: validator, prompt contracts, registry, scanner, run metrics, ledger_write |
+| 16 | [`scripts/test_governance_validation.py`](scripts/test_governance_validation.py) | 17 tests: validator, prompt contracts, registry, scanner, run metrics, ledger_write (incl. crash failpoints) |
 | 17 | [`examples/`](examples/) | Gate v2, jobs/governance/capabilities/prompt-contract examples |
 | 18 | [`results/`](results/) | Sample outputs from running the scripts on the examples |
 | 19 | [`docs/10-atomic-ledger-writes.md`](docs/10-atomic-ledger-writes.md) | Atomic, versioned ledger writes: lock, validate, temp+replace, backup, revision registry, restore |
@@ -101,7 +101,7 @@ results/    sample outputs from running every script on the examples
 | **Runtime observability** | Outcomes, NOOP share, overlap detection | `cron_run_metrics.py` |
 | **Token ledger** | Hash prefixes and metadata only; probe `GET /user` before use | Convention + API-key table where available |
 | **Atomic ledger writes** | Single-writer policy plus lock/validate/temp-replace/backup/revision registry and rollback | `ledger_write.py` + tests |
-| **No recursion (runtime policy)** | Only whitelisted jobs may contain cron-mutating commands | `cron_creators_allowed` check in `validate_cron_governance.py` |
+| **No recursion (static policy, fail-closed)** | Only jobs whitelisted **with a reason** may contain cron-mutating commands; missing config = FAIL (`cron_creators_policy=disabled` is the only skip) | `cron_creators_allowed` check in `validate_cron_governance.py` (static — runtime needs permission control on the cron interface) |
 
 ## Measured on our fleet (2026-12-21, kit v2)
 
@@ -114,9 +114,9 @@ results/    sample outputs from running every script on the examples
 - **Prompt contracts:** 8/8 PASS with pinned sha256 (schedule text, STRATEGY section, strategy
   anchor, forbidden legacy phrases).
 - **Cron registry:** 31/31 jobs covered by the snapshot; 0 unlogged changes.
-- **Tests:** gate 16 passed (12 selection/lease + 4 concurrency/crash); governance 15 passed
-  (validator incl. NO-RECURSION whitelist, prompt contracts, registry, scanner, run metrics,
-  ledger_write atomic write/restore/concurrency).
+- **Tests:** gate 16 passed (12 selection/lease + 4 concurrency/crash); governance 17 passed
+  (validator incl. fail-closed NO-RECURSION whitelist with reasons, prompt contracts, registry,
+  scanner, run metrics, ledger_write atomic write/restore/failpoints/recover/concurrency).
 - **Runtime metrics (7 days):** 252 runs; one empirical overlap of the 30-minute executor job
   (136 runs, 51 success, 83 silent no-op, 1 stale-result-discarded) — the reason the gate now
   carries a lease instead of a prompt rule.
