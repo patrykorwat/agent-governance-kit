@@ -1,0 +1,28 @@
+{
+  "jobs": [
+    {
+      "id": "aaa111222333",
+      "name": "staff",
+      "enabled": true,
+      "prompt": "You are the staff lane. Read ops/PROMPT-STAFF.md and update the priorities ledger. Never publish externally."
+    },
+    {
+      "id": "bbb444555666",
+      "name": "executor",
+      "enabled": true,
+      "prompt": "You are the executor lane. Follow ops/PROMPT-EXECUTOR.md. Take the first open item from TASKS.md via the gate."
+    },
+    {
+      "id": "ccc777888999",
+      "name": "research",
+      "enabled": true,
+      "prompt": "You are the research lane. See ops/PROMPT-RESEARCH.md and append findings to the research ledger."
+    },
+    {
+      "id": "uuu000111222",
+      "name": "hardware-scout",
+      "enabled": true,
+      "prompt": "Utility job: scan hardware feeds and append a short digest to notes. No secrets, no external posts."
+    }
+  ]
+}

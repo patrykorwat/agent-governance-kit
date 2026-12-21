@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "cap": {
+    "limit": 12,
+    "active_campaign": 3,
+    "pass": true
+  },
+  "profiles": {
+    "default": 4
+  },
+  "protected": {
+    "aaa111222333": {
+      "name": "staff",
+      "present": true,
+      "active": true
+    },
+    "bbb444555666": {
+      "name": "executor",
+      "present": true,
+      "active": true
+    },
+    "ccc777888999": {
+      "name": "research",
+      "present": true,
+      "active": true
+    }
+  },
+  "gate": {
+    "pass": true,
+    "copies": [
+      {
+        "path": "ops_task_gate.py",
+        "sha256": "428b7cdd015f74d083d83e4939c4f5140c8166b746697efe814db9cd1403c091",
+        "status": "OK"
+      }
+    ]
+  },
+  "counts": {
+    "campaign": 3,
+    "utility": 1,
+    "unclassified": 0,
+    "domain": 0
+  }
+}

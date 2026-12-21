@@ -1,0 +1,19 @@
+{
+  "jobs": {
+    "default": "jobs.example.json"
+  },
+  "cap": 12,
+  "campaign_prompt_regex": "ops/PROMPT-(?:STAFF|EXECUTOR|PACKET|AUDIT|RESEARCH|SYNTHESIS)\\.md",
+  "protected": {
+    "aaa111222333": "staff",
+    "bbb444555666": "executor",
+    "ccc777888999": "research"
+  },
+  "utility": {
+    "uuu000111222": "hardware-scout (utility)"
+  },
+  "domain_profiles": [],
+  "gate_paths": [
+    "ops_task_gate.py"
+  ]
+}
