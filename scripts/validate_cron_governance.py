@@ -165,6 +165,29 @@ def check_capabilities(cfg, base_dir, by_id, protected_ids):
     return ok, lines, details
 
 
+def check_recursion(cfg, entries):
+    """NO-RECURSION POLICY: jobs whose prompt/script can create/modify cron jobs must be whitelisted."""
+    allowed = cfg.get("cron_creators_allowed")
+    if allowed is None:
+        return True, ["[SKIP] NO-RECURSION: no cron_creators_allowed configured"], {"skipped": True}
+    allowed = set(allowed)
+    rx = re.compile(cfg.get("cron_mutation_regex") or
+                    r"(?i)(hermes\s+cron\s+(?:create|edit|remove|pause|resume|delete)|cron\s+(?:create|remove|delete|pause|resume)\b)")
+    violations = []
+    for e in entries:
+        if e["missing"] or "job" not in e:
+            continue
+        j = e["job"]
+        text = (j.get("prompt") or "") + "\n" + (j.get("script") or "")
+        if rx.search(text) and (j.get("id") not in allowed):
+            violations.append(f"job {j.get('id')} ({j.get('name')}) can mutate cron jobs but is not in cron_creators_allowed")
+    ok = not violations
+    lines = [f"[{'PASS' if ok else 'FAIL'}] NO-RECURSION: {len(allowed)} whitelisted cron-capable job(s), {len(violations)} violation(s)"]
+    for v in violations:
+        lines.append(f"    FAIL: {v}")
+    return ok, lines, {"allowed": sorted(allowed), "violations": violations}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Validator for cron governance (cap / protected / authority / drift / gate)")
     ap.add_argument("--config", default=str(pathlib.Path(__file__).resolve().parent.parent / "examples" / "governance.example.json"),
@@ -321,6 +344,11 @@ def main(argv=None):
     out.extend(cap_lines)
     ok = ok and cap_ok2
 
+    # no-recursion policy (prompts/scripts that can mutate cron jobs must be whitelisted)
+    rec_ok, rec_lines, rec_details = check_recursion(cfg, entries)
+    out.extend(rec_lines)
+    ok = ok and rec_ok
+
     if gate_paths:
         gate_ok, grows, hashes = check_gate(gate_paths, base_dir)
         if gate_sha and hashes and hashes[0] != gate_sha:
@@ -370,6 +398,7 @@ def main(argv=None):
                           for pid, n in protected.items()},
             "schedule_drift": {"configured": len(expected_schedules), "pinned": bool(expected_schedules)},
             "authority": cap_details,
+            "recursion": rec_details,
             "gate": ({"pass": gate_ok, "copies": [{"path": g, "sha256": h, "status": s} for g, h, s in grows]}
                      if gate_paths else {"skipped": True}),
             "counts": counts,

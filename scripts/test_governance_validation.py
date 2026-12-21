@@ -347,3 +347,86 @@ def test_run_metrics_outcomes_and_overlaps(tmp_path):
     assert j1["outcomes"]["FAILED"] == 1
     assert j1["overlaps"] == 1
     assert m["jobs"]["j2"]["overlaps"] == 0
+
+
+# ----------------------------------------------------------- ledger_write
+
+LEDGER = HERE / "ledger_write.py"
+
+
+def test_ledger_write_roundtrip_and_restore(tmp_path):
+    led = tmp_path / "ledger.md"
+    reg = tmp_path / "registry.jsonl"
+    bdir = tmp_path / "backups"
+    v1 = tmp_path / "v1.md"; v2 = tmp_path / "v2.md"
+    v1.write_text("# plan\nv1\n", encoding="utf-8")
+    v2.write_text("# plan\nv2\n", encoding="utf-8")
+    r1 = run(LEDGER, "write", "--path", str(led), "--content-file", str(v1), "--registry", str(reg),
+             "--backup-dir", str(bdir), "--actor", "curator", "--reason", "init", "--revision", "r1")
+    assert r1.returncode == 0, r1.stdout
+    assert led.read_text() == "# plan\nv1\n"
+    r2 = run(LEDGER, "write", "--path", str(led), "--content-file", str(v2), "--registry", str(reg),
+             "--backup-dir", str(bdir), "--actor", "curator", "--reason", "weekly", "--revision", "r2")
+    assert r2.returncode == 0
+    assert led.read_text() == "# plan\nv2\n"
+    v = run(LEDGER, "verify", "--path", str(led), "--registry", str(reg))
+    assert v.returncode == 0 and "PASS" in v.stdout
+    hist = run(LEDGER, "history", "--path", str(led), "--registry", str(reg))
+    assert "r1" in hist.stdout and "r2" in hist.stdout
+    # restore to r1
+    rr = run(LEDGER, "restore", "--path", str(led), "--to", "r1", "--registry", str(reg),
+             "--backup-dir", str(bdir), "--actor", "owner", "--reason", "rollback")
+    assert rr.returncode == 0, rr.stdout
+    assert led.read_text() == "# plan\nv1\n"
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 0
+    # restore to an unknown hash fails and leaves the file untouched
+    bad = run(LEDGER, "restore", "--path", str(led), "--to", "sha256:" + "0" * 64, "--registry", str(reg),
+              "--backup-dir", str(bdir), "--actor", "owner", "--reason", "bad")
+    assert bad.returncode == 1
+    assert led.read_text() == "# plan\nv1\n"
+
+
+def test_ledger_write_validation_and_concurrency(tmp_path):
+    led = tmp_path / "ledger.md"
+    reg = tmp_path / "registry.jsonl"
+    led.write_text("original\n", encoding="utf-8")
+    empty = tmp_path / "empty.md"; empty.write_text("", encoding="utf-8")
+    # empty content refused, file untouched
+    r = run(LEDGER, "write", "--path", str(led), "--registry", str(reg), "--actor", "a", "--reason", "x",
+            "--content-file", str(empty))
+    assert r.returncode == 1 and led.read_text() == "original\n"
+    # tamper detection
+    r = run(LEDGER, "write", "--path", str(led), "--registry", str(reg), "--actor", "a", "--reason", "x",
+            "--content-file", str(empty), "--allow-empty")
+    assert r.returncode == 0
+    led.write_text("manual edit outside the tool\n", encoding="utf-8")
+    assert run(LEDGER, "verify", "--path", str(led), "--registry", str(reg)).returncode == 1
+    # concurrent writers serialize: final file is exactly one of the payloads, 4 registry events
+    payloads = []
+    for i in range(4):
+        f = tmp_path / f"p{i}.md"; f.write_text(f"payload-{i}\n" * 50, encoding="utf-8"); payloads.append(str(f))
+    env_base = os.environ.copy()
+    procs = [subprocess.Popen([sys.executable, str(LEDGER), "write", "--path", str(led), "--registry", str(reg),
+                               "--actor", "w", "--reason", "race", "--content-file", f],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env_base) for f in payloads]
+    for pr in procs:
+        pr.communicate(timeout=60)
+    final = led.read_text()
+    assert any(final == f"payload-{i}\n" * 50 for i in range(4)), final[:80]
+    assert len(reg.read_text().strip().splitlines()) == 5
+
+
+def test_validator_recursion_whitelist(tmp_path):
+    root, cfg, default, second, caps, gate = make_fleet(tmp_path)
+    d = json.loads(default.read_text())
+    d["jobs"][1]["prompt"] = "You may run: /opt/hermes/bin/hermes cron create '0 9 * * *' ..."
+    write_json(default, d)
+    c = json.loads(cfg.read_text())
+    c["cron_creators_allowed"] = []
+    write_json(cfg, c)
+    r = run(VALIDATE, "--config", str(cfg))
+    assert r.returncode == 1 and "NO-RECURSION" in r.stdout and "u1" in r.stdout
+    c["cron_creators_allowed"] = ["u1"]
+    write_json(cfg, c)
+    r2 = run(VALIDATE, "--config", str(cfg))
+    assert r2.returncode == 0 and "NO-RECURSION" in r2.stdout, r2.stdout

@@ -26,9 +26,11 @@ multi-profile production fleet (scheduled jobs, ledgers, publication gates, toke
 | 13 | [`scripts/cron_registry.py`](scripts/cron_registry.py) | Locked registry: `snapshot` / `log` / `verify` |
 | 14 | [`scripts/cron_run_metrics.py`](scripts/cron_run_metrics.py) | Read-only run outcomes, durations, overlaps |
 | 15 | [`scripts/test_ops_task_gate.py`](scripts/test_ops_task_gate.py) + [`…concurrency.py`](scripts/test_ops_task_gate_concurrency.py) | Gate v2 tests: 12 selection/lease cases + 4 concurrency/crash cases |
-| 16 | [`scripts/test_governance_validation.py`](scripts/test_governance_validation.py) | 12 tests: validator, prompt contracts, registry, scanner, run metrics |
+| 16 | [`scripts/test_governance_validation.py`](scripts/test_governance_validation.py) | 15 tests: validator, prompt contracts, registry, scanner, run metrics, ledger_write |
 | 17 | [`examples/`](examples/) | Gate v2, jobs/governance/capabilities/prompt-contract examples |
 | 18 | [`results/`](results/) | Sample outputs from running the scripts on the examples |
+| 19 | [`docs/10-atomic-ledger-writes.md`](docs/10-atomic-ledger-writes.md) | Atomic, versioned ledger writes: lock, validate, temp+replace, backup, revision registry, restore |
+| 20 | [`scripts/ledger_write.py`](scripts/ledger_write.py) | `write` / `verify` / `history` / `restore` for single-writer ledgers (stdlib only, tested) |
 
 ## Quick start
 
@@ -47,6 +49,14 @@ python3 scripts/validate_prompt_contracts.py --config examples/prompt-contracts.
 # 4. Gate + governance tests
 python3 -m pytest scripts/test_ops_task_gate.py scripts/test_ops_task_gate_concurrency.py \
     scripts/test_governance_validation.py -v -p no:cacheprovider
+
+# 5. Atomic versioned ledger write (lock → validate → temp+replace → backup → revision event)
+python3 scripts/ledger_write.py write --path notes/PLAN.md --content-file new.md \
+    --registry state/ledger-registry.jsonl --backup-dir state/backups \
+    --actor curator --reason "weekly revision" --revision v1.4
+python3 scripts/ledger_write.py verify  --path notes/PLAN.md --registry state/ledger-registry.jsonl
+python3 scripts/ledger_write.py restore --path notes/PLAN.md --to v1.3 \
+    --registry state/ledger-registry.jsonl --backup-dir state/backups --actor owner --reason rollback
 ```
 
 Gate v2 (`examples/ops_task_gate.py`) is the atomic claimer: it takes a flock, moves the selected
@@ -90,6 +100,8 @@ results/    sample outputs from running every script on the examples
 | **Prompt contracts** | Prompt schedule/sections/anchors/hash match the manifest | `validate_prompt_contracts.py` |
 | **Runtime observability** | Outcomes, NOOP share, overlap detection | `cron_run_metrics.py` |
 | **Token ledger** | Hash prefixes and metadata only; probe `GET /user` before use | Convention + API-key table where available |
+| **Atomic ledger writes** | Single-writer policy plus lock/validate/temp-replace/backup/revision registry and rollback | `ledger_write.py` + tests |
+| **No recursion (runtime policy)** | Only whitelisted jobs may contain cron-mutating commands | `cron_creators_allowed` check in `validate_cron_governance.py` |
 
 ## Measured on our fleet (2026-12-21, kit v2)
 
@@ -102,7 +114,9 @@ results/    sample outputs from running every script on the examples
 - **Prompt contracts:** 8/8 PASS with pinned sha256 (schedule text, STRATEGY section, strategy
   anchor, forbidden legacy phrases).
 - **Cron registry:** 31/31 jobs covered by the snapshot; 0 unlogged changes.
-- **Tests:** gate 16 passed (12 selection/lease + 4 concurrency/crash); governance 12 passed.
+- **Tests:** gate 16 passed (12 selection/lease + 4 concurrency/crash); governance 15 passed
+  (validator incl. NO-RECURSION whitelist, prompt contracts, registry, scanner, run metrics,
+  ledger_write atomic write/restore/concurrency).
 - **Runtime metrics (7 days):** 252 runs; one empirical overlap of the 30-minute executor job
   (136 runs, 51 success, 83 silent no-op, 1 stale-result-discarded) — the reason the gate now
   carries a lease instead of a prompt rule.

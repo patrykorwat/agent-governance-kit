@@ -13,6 +13,7 @@
 [PASS] PROTECTED: research (ccc777888999) exists, profile=default, active=True
 [PASS] SCHEDULE DRIFT: 6 pinned schedules, 0 drift
 [PASS] AUTHORITY: capability contracts — 6 agents, 7 owned ledgers, 2 shared_append
+[PASS] NO-RECURSION: 2 whitelisted cron-capable job(s), 0 violation(s)
 [PASS] GATE: 1 copies exist and share one sha256 (ed4db63eab8db40e…)
     - OK ops_task_gate.py ed4db63eab8db40e…
   INFO: outside the cap — utility=1, domain=0, unclassified=0

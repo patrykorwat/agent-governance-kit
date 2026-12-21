@@ -50,6 +50,13 @@
     "shared_append": 2,
     "failures": []
   },
+  "recursion": {
+    "allowed": [
+      "aaa111222333",
+      "bbb444555666"
+    ],
+    "violations": []
+  },
   "gate": {
     "pass": true,
     "copies": [
